@@ -1,4 +1,6 @@
-/* ah design · Website-Check · Frontend-Engine v2.5 (Lumos)
+/* ah design · Website-Check · Frontend-Engine v2.6 (Lumos)
+   v2.6: Antwortet ChatGPT nicht, bleibt das Panel nicht mehr auf „ChatGPT sucht …“ stehen –
+         es zeigt die Perplexity-Antwort bzw. einen klaren Hinweis.
    v2.5: „Was die KI über Sie weiß“ blieb leer, wenn der Worker kein fields-Array schickt
          (Fallback Unternehmen/Branche/Ort wird jetzt auch im Ergebnis angezeigt).
          Ohne KI-Antworten erklärt die Zusammenfassung, dass die KI-Suche nicht lief.
@@ -174,6 +176,39 @@
     async answer(ev, c) {
       c.answers.push(ev);
       if (ev.engine !== c.panelEngine) return;
+      await showPanelAnswer(ev, c);
+    },
+    async speed() {},
+    async score(ev, c) { c.checks = ev.checks; c.score = ev.score; c.grade = ev.grade; },
+    async warning(ev, c) { c.warnings.push(ev.message); },
+    async done(ev, c) {
+      if (c.pulse) c.pulse.kill();
+      if (!c.panelEngine) {
+        setStep(2); gsap.set(P.answer, { autoAlpha: 1 });
+        verdict(false, 'KI-Abfrage nicht möglich.', 'Die technische Prüfung ist trotzdem vollständig.');
+      } else if (!c.answers.some(a => a.engine === c.panelEngine)) {
+        // Die Engine im Panel (meist ChatGPT) hat nicht geantwortet: andere Antwort zeigen statt ewig „sucht …“
+        const other = c.answers[0];
+        if (other) { text(P.engine, other.label); await showPanelAnswer(other, c); }
+        else { clear(P.ans); verdict(false, 'KI-Abfrage nicht möglich.', 'Die KI-Suchen haben gerade nicht geantwortet. Die technische Prüfung ist trotzdem vollständig.'); }
+      }
+      setStep(2);
+      text(P.status, `Fertig · ${c.answers.length} KI-Suche${c.answers.length === 1 ? '' : 'n'} geprüft`);
+      if (c.live) renderResult(ev, c);
+    },
+    async error(ev, c) {
+      if (c.beam) c.beam.kill();
+      if (c.pulse) c.pulse.kill();
+      gsap.set(P.beam, { opacity: 0 });
+      setStep(-1);
+      gsap.set(P.answer, { autoAlpha: 1 });
+      verdict(false, 'Check nicht möglich.', ev.message);
+      text(errEl, ev.message);
+    },
+  };
+  const handle = (ev, c) => (H[ev.type] ? H[ev.type](ev, c) : Promise.resolve());
+
+  async function showPanelAnswer(ev, c) {
       if (c.pulse) c.pulse.kill();
       clear(P.ans);
       const words = tpl('words');
@@ -201,31 +236,7 @@
       tl.fromTo([...P.ans.children], { opacity: 0.08 }, { opacity: 1, duration: D(0.3), stagger: D(0.1) });
       tl.fromTo(v, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: D(0.45), ease: 'power2.out' }, '+=0.2');
       await play(tl);
-    },
-    async speed() {},
-    async score(ev, c) { c.checks = ev.checks; c.score = ev.score; c.grade = ev.grade; },
-    async warning(ev, c) { c.warnings.push(ev.message); },
-    async done(ev, c) {
-      if (c.pulse) c.pulse.kill();
-      if (!c.panelEngine) {
-        setStep(2); gsap.set(P.answer, { autoAlpha: 1 });
-        verdict(false, 'KI-Abfrage nicht möglich.', 'Die technische Prüfung ist trotzdem vollständig.');
-      }
-      setStep(2);
-      text(P.status, `Fertig · ${c.answers.length} KI-Suche${c.answers.length === 1 ? '' : 'n'} geprüft`);
-      if (c.live) renderResult(ev, c);
-    },
-    async error(ev, c) {
-      if (c.beam) c.beam.kill();
-      if (c.pulse) c.pulse.kill();
-      gsap.set(P.beam, { opacity: 0 });
-      setStep(-1);
-      gsap.set(P.answer, { autoAlpha: 1 });
-      verdict(false, 'Check nicht möglich.', ev.message);
-      text(errEl, ev.message);
-    },
-  };
-  const handle = (ev, c) => (H[ev.type] ? H[ev.type](ev, c) : Promise.resolve());
+  }
 
   // ---------- Ergebnis ----------
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
